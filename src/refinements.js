@@ -121,7 +121,9 @@ function createRefinements(mark) {
   function refresh() {
     for(const view of modelViews.values())positionEffort(view);
     document.querySelectorAll(local('tabs')).forEach(tabs=>{
-      const labels=Array.from(tabs.querySelectorAll('button')).map(button=>button.textContent.trim());
+      // Newer hosts put the native tablist and the more-menu inside this row.
+      // Only legacy rows with direct tab buttons need our fallback marker.
+      const labels=Array.from(tabs.querySelectorAll(':scope>button')).map(button=>button.textContent.trim());
       if(labels.some(label=>/^(对话|Chat|Conversation)$/i.test(label))&&labels.some(label=>/^(轨迹|Trajectory)$/i.test(label)))mark(tabs,'data-conversation-tabs');
     });
     for(const [tabs,state] of conversationTabs)if(!tabs.isConnected){state.animation?.cancel();conversationTabs.delete(tabs);}

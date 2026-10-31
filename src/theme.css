@@ -340,15 +340,17 @@ html[data-codsh-theme][data-codsh-background] :is([class$="_centerCol"],[data-sh
 html[data-codsh-theme][data-codsh-background] :is([class$="_root"][data-phase],[class$="_embeddedBody"],[data-codsh-automation],[data-codsh-trajectory]) {background:transparent!important;}
 html[data-codsh-theme][data-codsh-background] [class$="_frame"] :is([class$="_main"],[class$="_mainArea"],[class$="_conversation"],[data-phase]) {background-color:transparent;}
 html[data-codsh-theme][data-codsh-background] [data-codsh-sidebar] {background:color-mix(in srgb,var(--codsh-sidebar) 85%,transparent);}
-/* The control and its tab strip are the same element, and this rule's own 2px
-   padding replaces the skeleton's 8px inset. Pull the box back by that padding
-   so its left edge meets the title text, which the header pads 20px to. */
+/* Style only the tablist, never its surrounding toolbar / more-menu. */
 html[data-codsh-theme] [data-conversation-tabs][data-conversation-tabs] {position:relative;box-sizing:border-box;align-self:start;justify-self:start;display:flex;gap:3px!important;grid-column:2;margin:4px 0;padding-inline-start:2px;padding:2px!important;background:var(--codsh-hover);border:1px solid var(--codsh-border);border-radius:8px;isolation:isolate;}
 html[data-codsh-theme] [data-conversation-tabs][data-conversation-tabs]::before {content:"";position:absolute;z-index:-1;left:2px;top:2px;bottom:2px;width:48px;border-radius:6px;background:var(--codsh-raised);box-shadow:0 1px 3px #0001;transform:translateX(0);transition:transform 220ms var(--codsh-ease);}
 html[data-codsh-theme] [data-conversation-tabs][data-conversation-tabs]:has(>button:nth-of-type(2)[aria-selected="true"])::before {transform:translateX(51px);}
 html[data-codsh-theme] [data-conversation-tabs][data-conversation-tabs]>button {box-sizing:border-box;flex:none;width:48px;height:22px;padding:2px 6px;border-radius:6px;color:var(--codsh-muted);font:500 11px/16px var(--dsw-font-family);transition:color 180ms ease;}
 html[data-codsh-theme] [data-conversation-tabs][data-conversation-tabs]>button[aria-selected="true"] {color:var(--codsh-text);}
 html[data-codsh-theme] [data-conversation-tabs][data-conversation-tabs]>button::after {display:none;}
+html[data-codsh-theme] [data-conversation-tabs][data-conversation-tabs] {flex:none;flex-wrap:nowrap;align-items:center;width:max-content;min-height:0;}
+html[data-codsh-theme] [data-conversation-tabs][data-conversation-tabs]>button {min-height:0;background:transparent;border:0;}
+html[data-codsh-theme] [class$="_tabs"]:has(>[data-conversation-tabs]) {align-items:center;gap:8px;}
+html[data-codsh-theme] [class$="_tabs"]:has(>[data-conversation-tabs]) [class$="_viewsMore"] {margin-top:0;}
 /* Dock tabs use data attributes because the frontend uses a different CSS-module naming scheme. */
 html[data-codsh-theme] [data-dockkit-strip] {box-sizing:border-box;height:32px;min-height:32px;padding-top:6px;gap:3px;}
 html[data-codsh-theme] [data-dockkit-strip-chrome] {height:26px;gap:5px;}

@@ -442,6 +442,20 @@ test('custom background is validated, stored locally and restored on a fresh act
   assert.ok(d.documentElement.hasAttribute('data-codsh-background'));assert.equal(w.getComputedStyle(d.body).getPropertyValue('--codsh-sidebar'),themeBeforeUpload);w.backgroundTest.dispose();assert.equal(d.documentElement.hasAttribute('data-codsh-background'),false);w.close();
 });
 
+test('conversation toolbar keeps the native nested tablist separate from more actions',async()=>{
+  const env=setup(),d=env.document;
+  const root=d.createElement('div');root.className='conversation_root';
+  root.innerHTML='<div class="conversation_tabs"><div class="conversation_viewTabs" role="tablist" data-conversation-tabs><button aria-selected="true">对话</button><button aria-selected="false">轨迹</button></div><div class="conversation_viewsMoreAnchor"><button class="conversation_viewsMore">...</button></div></div>';
+  d.body.append(root);await settle();
+  assert.equal(root.querySelectorAll('[data-conversation-tabs]').length,1);
+  assert.equal(root.querySelector('.conversation_tabs').hasAttribute('data-conversation-tabs'),false);
+  assert.equal(root.querySelector('[data-conversation-tabs]').getAttribute('role'),'tablist');
+  const legacy=d.createElement('div');legacy.className='legacy_tabs';legacy.innerHTML='<button>对话</button><button>轨迹</button>';
+  root.append(legacy);await settle();assert.ok(legacy.hasAttribute('data-conversation-tabs'));
+  env.dispose();assert.ok(root.querySelector('[role="tablist"]').hasAttribute('data-conversation-tabs'));
+  assert.equal(legacy.hasAttribute('data-conversation-tabs'),false);env.dom.window.close();
+});
+
 test('conversation tab content animates in both directions and cancels on disposal',async()=>{
   const env=setup(),d=env.document,animations=[];
   const root=d.createElement('div');root.className='conversation_root';root.innerHTML='<div data-conversation-tabs><button class="conversation_tab conversation_tabActive" aria-selected="true">对话</button><button class="conversation_tab" aria-selected="false">轨迹</button></div><div class="conversation_viewArea"></div>';
