@@ -644,3 +644,8 @@ html[data-codsh-theme] body[data-we-glass-chat] :is([data-composer-card],[class$
 html[data-codsh-theme] body[data-we-left-sidebar] [data-codsh-sidebar]::after,
 html[data-codsh-theme] body[data-we-glass-chat] :is([data-composer-card],[class$="_composerStack"] [class$="_card"])::before {content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;backdrop-filter:blur(var(--we-blur,20px));-webkit-backdrop-filter:blur(var(--we-blur,20px));}
 html[data-codsh-theme] body[data-we-left-sidebar] [data-codsh-sidebar]::after {backdrop-filter:blur(var(--we-left-sidebar-blur,var(--we-blur,20px)));-webkit-backdrop-filter:blur(var(--we-left-sidebar-blur,var(--we-blur,20px)));}
+
+/* The plugin manager paints its sticky heading on a separate pseudo-layer.
+   Let the selected background continue through it, including glass mode. */
+html[data-codsh-theme]:is([data-codsh-background],[data-codsh-palette]) [class$="_pageBar"][data-natural]::before,
+html[data-codsh-theme]:has(body:is([data-we-wallpaper],[data-we-glass-page])) [class$="_pageBar"][data-natural]::before {background:transparent!important;}

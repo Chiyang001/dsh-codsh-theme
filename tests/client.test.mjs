@@ -91,7 +91,7 @@ test('permission menu keeps native actions and adds themed two-line labels witho
   env.dispose();assert.equal(d.querySelector('[data-codsh-permission-menu]'),null);env.dom.window.close();
 });
 
-test('combined picker opens effort first without extra icons and routes model-name clicks to the catalog',async()=>{
+for(const wrapped of [false,true])test(`combined picker opens effort and model catalog with ${wrapped?'scrollable':'legacy'} native rows`,async()=>{
   const env=setup(),d=env.document;
   d.body.insertAdjacentHTML('beforeend','<div><button id="unified-native" aria-haspopup="menu" aria-expanded="false"><svg class="model_triggerIcon"></svg><span class="model_triggerLabel">DeepSeek</span><span class="model_triggerEffort">Low</span></button></div>');
   const trigger=d.getElementById('unified-native');let selected=0;
@@ -100,12 +100,12 @@ test('combined picker opens effort first without extra icons and routes model-na
     trigger.setAttribute('aria-expanded','true');trigger.setAttribute('aria-controls','unified-menu');
     const menu=d.createElement('div');menu.id='unified-menu';menu.setAttribute('role','menu');
     const catalog=d.createElement('button');catalog.className='model_cell';catalog.textContent='模型';
-    catalog.onclick=()=>{menu.innerHTML='<div class="model_groups"><button role="menuitemradio" aria-checked="true">DeepSeek</button></div>';};
+    catalog.onclick=()=>{if(wrapped)menu.setAttribute('role','group');menu.innerHTML=`<div class="model_groups" ${wrapped?'role="menu"':''}><button role="menuitemradio" aria-checked="true">DeepSeek</button></div>`;};
     const effort=d.createElement('button');effort.className='model_cell';effort.textContent='推理';
-    effort.onclick=()=>{menu.replaceChildren(...['Low','High'].map((label,index)=>{
+    effort.onclick=()=>{const rows=['Low','High'].map((label,index)=>{
       const option=d.createElement('button');option.setAttribute('role','menuitemradio');option.setAttribute('aria-checked',String(selected===index));option.textContent=label;
       option.onclick=()=>{selected=index;trigger.querySelector('.model_triggerEffort').textContent=label;};return option;
-    }));};menu.append(catalog,effort);d.body.append(menu);
+    });if(wrapped){const group=d.createElement('div');group.className='model_groups scrollable';group.append(...rows);menu.replaceChildren(group);}else menu.replaceChildren(...rows);};menu.append(catalog,effort);d.body.append(menu);
   };
   await settle();
   const pill=d.querySelector('.codsh-reasoning-trigger');assert.equal(pill.querySelector('.codsh-combined-model').textContent,'DeepSeek');
@@ -113,6 +113,7 @@ test('combined picker opens effort first without extra icons and routes model-na
   d.addEventListener('click',nativeOutside);
   assert.equal(env.dom.window.getComputedStyle(trigger).opacity,'0');assert.equal(env.dom.window.getComputedStyle(trigger).display,'flex');pill.click();await settle();
   const panel=d.querySelector('.codsh-effort-control');assert.equal(panel.querySelector('.codsh-effort-model').textContent,'DeepSeek ›');
+  assert.ok(panel.style.left&&panel.style.top,'first opening positions the panel before any resize or later refresh');
   const w=env.dom.window;
   panel.getBoundingClientRect=()=>({width:260,height:120});
   Object.defineProperties(panel,{offsetWidth:{value:260},offsetHeight:{value:120}});
@@ -153,7 +154,50 @@ test('combined picker opens effort first without extra icons and routes model-na
   panel.querySelector('.codsh-effort-title').click();for(let i=0;i<4;i++)await settle();
   assert.equal(d.querySelector('.codsh-effort-control'),null);assert.ok(d.querySelector('#unified-menu .model_groups'));
   assert.equal(d.querySelector('#unified-menu').hasAttribute('data-codsh-effort-bridge'),false);
+  assert.equal(env.dom.window.getComputedStyle(d.querySelector('#unified-menu')).opacity,'');
   env.dispose();assert.notEqual(env.dom.window.getComputedStyle(trigger).display,'none');env.dom.window.close();
+});
+
+test('a retained effort label without native effort choices opens the model catalog visibly',async()=>{
+  for(const direct of [false,true]){
+    const env=setup(),d=env.document;
+    d.body.insertAdjacentHTML('beforeend','<div><button id="retained-native" aria-haspopup="menu" aria-expanded="false"><svg class="model_triggerIcon"></svg><span class="model_triggerLabel">Model</span><span class="model_triggerEffort">High</span></button></div>');
+    const trigger=d.getElementById('retained-native');
+    trigger.onclick=()=>{
+      trigger.setAttribute('aria-expanded','true');trigger.setAttribute('aria-controls','retained-menu');
+      const menu=d.createElement('div');menu.id='retained-menu';menu.setAttribute('role','menu');
+      const catalog=()=>{menu.setAttribute('role','group');menu.innerHTML='<div class="model_groups" role="menu"><button role="menuitemradio">Model</button></div>';};
+      if(direct)catalog();else{const cell=d.createElement('button');cell.className='model_cell';cell.textContent='模型';cell.onclick=catalog;menu.append(cell);}
+      d.body.append(menu);
+    };
+    await settle();d.querySelector('.codsh-reasoning-trigger').click();await settle();
+    assert.ok(d.querySelector('#retained-menu [role="menuitemradio"]'));
+    assert.equal(d.querySelector('[data-codsh-effort-bridge],[data-codsh-model-root],.codsh-effort-control'),null);
+    trigger.querySelector('.model_triggerEffort').remove();await settle();
+    assert.equal(d.querySelector('.codsh-reasoning-trigger'),null);
+    assert.equal(trigger.hasAttribute('data-codsh-split-model'),false);
+    assert.notEqual(env.dom.window.getComputedStyle(trigger).opacity,'0');
+    env.dispose();env.dom.window.close();
+  }
+});
+
+test('wallpaper styles clear the plugin sticky header paint layer only with a background',async()=>{
+  const env=setup(),d=env.document;
+  // This is the native manager's paint layer, including multiple module classes.
+  d.body.insertAdjacentHTML('beforeend','<div class="plugins_pageBar extra" data-natural><header class="plugins_pageHead"><h1>插件</h1></header></div>');
+  const rules=Array.from(d.querySelector('[data-codsh-style]').sheet.cssRules).filter(rule=>rule.selectorText?.includes('_pageBar')&&rule.selectorText.includes('::before'));
+  assert.equal(rules.length,1);
+  const rule=rules[0];assert.equal(rule.style.getPropertyValue('background'),'transparent');
+  assert.equal(rule.style.getPropertyPriority('background'),'important');
+  const target=rule.selectorText.replaceAll('::before','');
+  assert.equal(d.querySelector(target),null,'plain mode retains the native opaque heading');
+  for(const attribute of ['data-codsh-background','data-codsh-palette']){
+    d.documentElement.setAttribute(attribute,'forest');assert.ok(d.querySelector(target));d.documentElement.removeAttribute(attribute);
+  }
+  for(const attribute of ['data-we-wallpaper','data-we-glass-page']){
+    d.body.setAttribute(attribute,'');assert.ok(d.querySelector(target));d.body.removeAttribute(attribute);
+  }
+  env.dispose();env.dom.window.close();
 });
 
 test('settings typography covers account, plugin and preset cards while preserving code fonts',async()=>{
@@ -853,7 +897,7 @@ test('model trigger opens only the catalog; Max is purple with flowing dots and 
   trigger.addEventListener('click',()=>{
     trigger.setAttribute('aria-expanded','true');trigger.setAttribute('aria-controls','catalog-menu');
     d.body.insertAdjacentHTML('beforeend','<div id="catalog-menu" role="menu"><button class="model_cell">模型</button><button class="model_cell">推理等级</button></div>');
-    const menu=d.getElementById('catalog-menu');menu.firstElementChild.addEventListener('click',()=>{drilled++;menu.innerHTML='<div role="group"><button role="menuitemradio">DeepSeek-V41-Flash</button></div>';});
+    const menu=d.getElementById('catalog-menu');menu.firstElementChild.addEventListener('click',()=>{drilled++;menu.innerHTML='<div class="model_groups"><button role="menuitemradio">DeepSeek-V41-Flash</button></div>';});
   });
   await settle();trigger.click();await settle();assert.equal(drilled,1);assert.equal(d.getElementById('catalog-menu').textContent,'DeepSeek-V41-Flash');
   assert.equal(d.querySelector('.codsh-effort-control'),null);

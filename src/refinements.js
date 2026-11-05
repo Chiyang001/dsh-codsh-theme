@@ -81,7 +81,7 @@ function createRefinements(mark) {
   window.visualViewport?.addEventListener('scroll',positionEfforts);
   document.addEventListener('click',sidebarToggle,true);
   const closeEffort = (view,closeNative=true) => {
-    view.open=false;view.closed=true;view.pending=false;view.commitIndex=undefined;
+    view.open=false;view.closed=true;view.pending=false;view.effortPane=false;view.commitIndex=undefined;
     view.control?.panel.remove();view.control=undefined;
     if(view.menu?.isConnected)view.menu.removeAttribute('data-codsh-effort-bridge');
     view.menu=undefined;
@@ -167,7 +167,7 @@ function createRefinements(mark) {
     document.querySelectorAll('[data-codsh-model-trigger]').forEach(trigger => {
       const effort = trigger.querySelector(local('triggerEffort'));
       let view = modelViews.get(trigger);
-      if (!effort) { if (view) { view.button.remove();modelViews.delete(trigger); } return; }
+      if (!effort) { if (view) { closeEffort(view);view.button.remove();trigger.removeAttribute('data-codsh-split-model');trigger.removeAttribute('tabindex');trigger.removeAttribute('aria-hidden');modelViews.delete(trigger); } return; }
       if (!view) {
         const button = document.createElement('button'); button.type = 'button';
         button.className = 'codsh-reasoning-trigger'; button.setAttribute('aria-haspopup','menu');
@@ -208,20 +208,29 @@ function createRefinements(mark) {
           if(actual>=0){existing.range.value=String(actual);existing.preview();}
         }
       }
-      // Hide every bridge pane before drilling, including the intermediate
-      // Model/Effort root recreated by native selection completion.
-      if(menu&&view.open)mark(menu,'data-codsh-effort-bridge');
+      // Track the current bridge portal so closing also releases a root pane
+      // or a portal recreated during native selection completion.
+      if(menu&&view.open)view.menu=menu;
       if(!menu&&view.control&&view.control.range.disabled!==trigger.disabled)view.control.range.disabled=trigger.disabled;
       focusEffort(view);
       const nativeOptions = menu ? Array.from(menu.querySelectorAll('button[role="menuitemradio"]')) : [];
-      // Models live under a groups container. Effort rows are direct children.
-      const isEffort = nativeOptions.length > 0 && nativeOptions.every(option => option.parentElement === menu);
+      // Recent hosts wrap effort rows in a scrollable groups container too.
+      // Their model catalog has an outer group and an inner menu; effort has
+      // an outer menu and an unlabelled groups container. Keep legacy rows.
+      const isEffort = nativeOptions.length > 0 && nativeOptions.every(option =>
+        option.parentElement === menu || (view.effortPane && menu.getAttribute('role') === 'menu' &&
+          option.parentElement.matches(local('groups')) && option.parentElement.getAttribute('role') !== 'menu'));
       const expanded = view.open;
       if (view.button.getAttribute('aria-expanded') !== String(expanded)) view.button.setAttribute('aria-expanded',String(expanded));
       if (menu && view.pending) {
         const cells = menu.querySelectorAll(local('cell'));
-        if (cells.length > 1) { view.pending = false; cells[1].click();return; }
+        if (cells.length > 1) { mark(menu,'data-codsh-effort-bridge');view.pending = false;view.effortPane=true;cells[1].click();return; }
         if (isEffort) view.pending = false;
+        else if(cells.length===1||menu.getAttribute('role')==='group'){
+          // A retained effort label can outlive the model's reasoning support.
+          // Leave its native catalog usable instead of hiding it indefinitely.
+          closeEffort(view,false);
+        }
       }
       if(menu&&!view.open){
         const cells=menu.querySelectorAll(local('cell'));
@@ -376,6 +385,7 @@ function createRefinements(mark) {
         control.panel.classList.toggle('codsh-effort-ultra',/\bultra\b/i.test(labels[display]));
       }
       if(view.commitIndex!==undefined&&!locked){const index=view.commitIndex;view.commitIndex=undefined;nativeOptions[index]?.click();}
+      positionEffort(view);
     });
   }
   return {refresh,chevron,dispose(){
