@@ -974,18 +974,33 @@ test('native plugin selection clears the upper rail and upper navigation returns
   assert.equal(root.querySelector('.codsh-home path').getAttribute('fill'),'none');env.dispose();env.dom.window.close();
 });
 
-test('automation keeps its native navigation button and hides only its unpin action',async()=>{
+test('sidebar panels keep their navigation while pin and unpin actions are hidden and disabled',async()=>{
   const env=setup(),d=env.document,w=env.dom.window;
   const nav=d.querySelector('.abc_panelList');
   nav.insertAdjacentHTML('beforeend',`<div class="abc_panelEntry abc_panelEntryWide"><button class="abc_panelRow" aria-label="自动化任务"></button><button class="abc_panelUnpin" aria-label="取消固定自动化任务"></button></div>
   <div class="abc_panelEntry abc_panelEntryWide"><button class="abc_panelRow" aria-label="审阅"></button><button class="abc_panelUnpin" aria-label="取消固定审阅"></button></div>`);
+  d.body.insertAdjacentHTML('beforeend',`<div class="abc_moreMenu menu_portal" role="menu">
+    <div class="menu_sidebarEntry extra"><button role="menuitem">另一个面板</button><span class="menu_pinAnchor"><button class="menu_pinButton extra" role="menuitem">固定</button></span></div>
+    <button role="menuitem">浏览更多插件</button></div>
+  <div class="chat_viewsMoreMenu" role="menu"><button class="chat_pinButton" role="menuitem">固定对话视图</button></div>`);
   await settle();
-  const automation=nav.querySelector('[aria-label="自动化任务"]');
-  const pin=nav.querySelector('[aria-label="取消固定自动化任务"]');
-  assert.equal(w.getComputedStyle(pin).display,'none');
-  assert.notEqual(w.getComputedStyle(nav.querySelector('[aria-label="取消固定审阅"]')).display,'none');
-  let opened=false;automation.onclick=()=>{opened=true;};automation.click();assert.equal(opened,true);
-  env.dispose();assert.notEqual(w.getComputedStyle(pin).display,'none');w.close();
+  const more=d.querySelector('.abc_moreMenu');
+  const pinActions=[...nav.querySelectorAll('.abc_panelUnpin'),more.querySelector('.menu_pinButton')];
+  let pinClicks=0;
+  for(const button of pinActions){
+    assert.equal(w.getComputedStyle(button).display,'none');
+    assert.equal(button.disabled,true);
+    button.onclick=()=>{pinClicks++;};button.click();
+  }
+  assert.equal(pinClicks,0);
+  assert.deepEqual(Array.from(more.querySelectorAll('button:not(:disabled)'),button=>button.textContent),['另一个面板','浏览更多插件']);
+  const conversationPin=d.querySelector('.chat_pinButton');
+  assert.equal(conversationPin.disabled,false);
+  const openReview=nav.querySelector('[aria-label="审阅"]');
+  let opened=false;openReview.onclick=()=>{opened=true;};openReview.click();assert.equal(opened,true);
+  env.dispose();
+  for(const button of pinActions){assert.notEqual(w.getComputedStyle(button).display,'none');assert.equal(button.disabled,false);}
+  w.close();
 });
 test('conversation tabs align to padded title text rather than its outer container',async()=>{
   const env=setup(),d=env.document;

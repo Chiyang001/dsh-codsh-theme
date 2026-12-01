@@ -137,8 +137,6 @@ export function apply(ctx) {
       });
     };
     const revealConversation = () => ctx.inject(['layout'],child=>child.layout?.selectPanel(null));
-    let scheduleText;
-    ctx.inject(['locale'],child=>{scheduleText=child.locale?.bind?.('schedule.manager');});
     const mark = (node, key, value = '') => {
       if (!node || node.getAttribute(key) === value) return;
       if (!tracked.has(node)) tracked.set(node, new Map());
@@ -222,6 +220,9 @@ export function apply(ctx) {
         if (node.closest('[data-codsh-model-menu]')) return;
         mark(node,'data-codsh-surface',node.getAttribute('role'));
       });
+      // The native menu walks enabled buttons, including CSS-hidden ones.
+      document.querySelectorAll(`:is(${local('moreMenu')}) :is(${local('sidebarEntry')}) button:is(${local('pinButton')})`)
+        .forEach(button=>mark(button,'disabled'));
       document.querySelectorAll(local('logoRow')).forEach(row => {
         if(row.closest('.codsh-sidebar-exit'))return;
         const root = row.parentElement;
@@ -273,12 +274,7 @@ export function apply(ctx) {
       });
       document.querySelectorAll('[data-codsh-sidebar]').forEach(sidebar => {
         if(sidebar.closest('.codsh-sidebar-exit'))return;
-        const scheduleLabel=scheduleText?.('panel');
-        sidebar.querySelectorAll(local('panelEntry')).forEach(entry=>{
-          const label=entry.querySelector(local('panelRow'))?.getAttribute('aria-label');
-          const isSchedule=label&&(label===scheduleLabel||/^(自动化任务|定时任务|Automation tasks|Scheduled tasks)$/i.test(label));
-          if(isSchedule||entry.hasAttribute('data-codsh-schedule-entry'))mark(entry,'data-codsh-schedule-entry',String(Boolean(isSchedule)));
-        });
+        sidebar.querySelectorAll(local('panelUnpin')).forEach(button=>mark(button,'disabled'));
         sidebar.querySelectorAll(local('footArea')).forEach(footer=>{
           footer.querySelectorAll('button').forEach(button=>{
             const label=button.querySelector(local('label'))?.textContent.trim();
@@ -433,14 +429,13 @@ export function apply(ctx) {
       // They must not trigger a full-document refresh on every frame.
       if(records.every(record=>{
         const node=record.target.nodeType===1?record.target:record.target.parentElement;
-        if(record.attributeName==='aria-label')return !node?.matches(local('panelRow'));
         return node?.closest?.('.codsh-effort-control,.codsh-reasoning-trigger');
       }))return;
       if (queued || disposed) return;
       queued = true;
       queueMicrotask(() => { queued = false; if (!disposed) refresh(); });
     });
-    observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['data-we-wallpaper','data-we-glass-page','style','data-sidebar-collapsed','data-sidebar-drawer','class','data-phase','data-content-phase','data-ds-dark-theme','data-dsh-theme-source','data-codsh-theme','aria-busy','aria-controls','aria-current','aria-expanded','aria-label','aria-selected','aria-checked','disabled']});
+    observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['data-we-wallpaper','data-we-glass-page','style','data-sidebar-collapsed','data-sidebar-drawer','class','data-phase','data-content-phase','data-ds-dark-theme','data-dsh-theme-source','data-codsh-theme','aria-busy','aria-controls','aria-current','aria-expanded','aria-selected','aria-checked','disabled']});
     const updateStores=()=>{refresh();projectSearch.refresh();};
     const unsubscribeSessions = ctx.sessions.list.subscribe(updateStores);
     const unsubscribeWorkspaces = ctx.workspaces.list.subscribe(updateStores);
