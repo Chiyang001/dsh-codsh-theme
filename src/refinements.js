@@ -29,6 +29,7 @@ function createRefinements(mark) {
     for(const [key,value] of Object.entries(values))if(panel.style[key]!==value)panel.style[key]=value;
   }
   const positionEfforts=()=>{for(const view of modelViews.values())positionEffort(view,true);};
+  const selectingModel=trigger=>trigger.getAttribute('aria-busy')==='true';
   function alignConversationTabs(){
     document.querySelectorAll('[data-conversation-tabs]').forEach(tabs=>{
       const root=tabs.closest(local('root'))||tabs.parentElement;
@@ -54,7 +55,7 @@ function createRefinements(mark) {
   const sidebarToggle=event=>{
     const toggle=event.target.closest?.(local('toggle'));
     const frame=toggle?.closest(local('frame'));
-    if(frame?.hasAttribute('data-codsh-sidebar-overlay'))return;
+    if(frame?.matches('[data-codsh-sidebar-overlay],[data-sidebar-drawer]'))return;
     const sidebar=frame?.querySelector('[data-codsh-sidebar]');
     if(!sidebar||frame.hasAttribute('data-sidebar-collapsed')||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
     for(const entry of layoutExits){entry.animation?.cancel();entry.node.remove();}layoutExits.clear();
@@ -127,19 +128,26 @@ function createRefinements(mark) {
       if(labels.some(label=>/^(对话|Chat|Conversation)$/i.test(label))&&labels.some(label=>/^(轨迹|Trajectory)$/i.test(label)))mark(tabs,'data-conversation-tabs');
     });
     for(const [tabs,state] of conversationTabs)if(!tabs.isConnected){state.animation?.cancel();conversationTabs.delete(tabs);}
-    alignConversationTabs();
     document.querySelectorAll('[data-conversation-tabs]').forEach(tabs=>{
       const buttons=Array.from(tabs.querySelectorAll(':scope>button'));
       const index=buttons.findIndex(button=>button.getAttribute('aria-selected')==='true');
+      const count=Math.max(1,buttons.length);
       const previous=conversationTabs.get(tabs);
-      if(previous?.index===index)return;
+      if(previous?.index===index&&previous.count===count)return;
+      const style=document.createElement('div').style;
+      style.cssText=tabs.getAttribute('style')||'';
+      style.setProperty('--codsh-tab-count',count);
+      style.setProperty('--codsh-tab-index',Math.max(0,index));
+      mark(tabs,'style',style.cssText);
+      if(previous?.index===index){previous.count=count;return;}
       previous?.animation?.cancel();
-      const state={index};conversationTabs.set(tabs,state);
+      const state={index,count};conversationTabs.set(tabs,state);
       const area=tabs.closest(local('root'))?.querySelector(local('viewArea'));
       if(previous&&index>=0&&area?.animate&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
         state.animation=area.animate([{opacity:.6,transform:`translateX(${index>previous.index?6:-6}px)`},{opacity:1,transform:'translateX(0)'}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)'});
       }
     });
+    alignConversationTabs();
     // Do not retain React nodes from closed menus or previous sessions.
     for (const [trigger,view] of modelViews) if (!trigger.isConnected) { closeEffort(view);view.button.remove(); modelViews.delete(trigger); }
     for (const [menu] of effortViews) if (!menu.isConnected) effortViews.delete(menu);
@@ -200,9 +208,10 @@ function createRefinements(mark) {
       const id = trigger.getAttribute('aria-controls');
       const menu = id ? document.getElementById(id) : null;
       const existing=view.control;
+      const busy=selectingModel(trigger);
       if(existing?.targetIndex!==undefined){
-        if(trigger.disabled)existing.sawPending=true;
-        if(!menu&&effort.textContent.trim()===targetLabel&&!trigger.disabled){
+        if(busy)existing.sawPending=true;
+        else if(!trigger.disabled&&(effort.textContent.trim()===targetLabel||existing.sawPending)){
           const actual=(view.options||[]).findIndex(option=>(option.querySelector(local('modelName'))?.textContent.trim()||option.textContent.trim())===effort.textContent.trim());
           existing.targetIndex=undefined;existing.sawPending=false;
           if(actual>=0){existing.range.value=String(actual);existing.preview();}
@@ -211,7 +220,7 @@ function createRefinements(mark) {
       // Track the current bridge portal so closing also releases a root pane
       // or a portal recreated during native selection completion.
       if(menu&&view.open)view.menu=menu;
-      if(!menu&&view.control&&view.control.range.disabled!==trigger.disabled)view.control.range.disabled=trigger.disabled;
+      if(!menu&&existing&&existing.range.disabled!==(busy||trigger.disabled))existing.range.disabled=busy||trigger.disabled;
       focusEffort(view);
       const nativeOptions = menu ? Array.from(menu.querySelectorAll('button[role="menuitemradio"]')) : [];
       // Recent hosts wrap effort rows in a scrollable groups container too.
@@ -262,6 +271,12 @@ function createRefinements(mark) {
         fill.append(sparks);track.append(fill,thumb,range,ticks);panel.append(heading,track);
         panel.setAttribute('role','dialog');panel.setAttribute('aria-label','调整思考强度');
         trigger.parentElement.append(panel);
+        // Keep focus inside Harness's model picker subtree. The browser top
+        // layer lets the popup use viewport coordinates through composer containment.
+        if(typeof panel.showPopover==='function'){
+          panel.setAttribute('popover','manual');
+          panel.showPopover();
+        }
         if(typeof window.requestAnimationFrame==='function'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
           let epoch;
           const particles=Array.from(sparks.children);
@@ -288,7 +303,7 @@ function createRefinements(mark) {
         control = {panel,title,modelButton,track,range,ticks,signature:null};view.control=control;effortViews.set(menu,control);
         positionEffort(view);
         const commit=index=>{
-          const option=view.options?.[index];if(!option||trigger.disabled||(option.isConnected&&option.disabled))return;
+          const option=view.options?.[index];if(!option||trigger.disabled||selectingModel(trigger)||(option.isConnected&&option.disabled))return;
           track.removeAttribute('data-dragging');
           // Resolve the current preview before starting the snap transition.
           getComputedStyle(track).getPropertyValue('--ratio');
@@ -359,8 +374,7 @@ function createRefinements(mark) {
       const labels=nativeOptions.map(option => option.querySelector(local('modelName'))?.textContent.trim() || option.textContent.trim());
       const selected=Math.max(0,nativeOptions.findIndex(option=>option.getAttribute('aria-checked')==='true'));
       control.range.max=String(labels.length-1);
-      const locked=nativeOptions.some(option=>option.disabled);
-      if(locked&&control.targetIndex!==undefined)control.sawPending=true;
+      const locked=busy||trigger.disabled||nativeOptions.some(option=>option.disabled);
       if(control.range.disabled!==locked)control.range.disabled=locked;
       const signature=JSON.stringify(labels);
       if(control.signature!==signature) {

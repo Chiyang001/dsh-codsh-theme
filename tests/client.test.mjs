@@ -5,7 +5,7 @@ import {JSDOM} from 'jsdom';
 
 const bundle = await readFile(new URL('../dist/client.js',import.meta.url),'utf8');
 const typographySource=await readFile(new URL('../src/typography.js',import.meta.url),'utf8');
-const fixture = `<div class="abc_root abc_quietBars"><div class="abc_logoRow"></div><button class="abc_newSession">新会话</button><nav class="abc_panelList"><button class="abc_panelRow" aria-label="插件"><span class="abc_panelGlyph"><svg></svg></span><span class="abc_panelTitle abc_wide">插件</span></button></nav><div class="abc_regionArea"><div class="workspace_root"><div class="workspace_sectionHeader"><span class="workspace_sectionLabel workspace_wide">工作区</span><button aria-label="添加工作区">+</button></div><div class="workspace_listArea"><div data-row-key="workspace:project">项目</div></div></div></div></div>
+const fixture = `<div class="abc_root abc_quietBars"><div class="abc_logoRow"></div><button class="abc_newSession">新会话</button><div class="abc_scrollRegion"><div class="abc_scrollArea" data-sidebar-scrollport><nav class="abc_panelList"><button class="abc_panelRow" aria-label="插件"><span class="abc_panelGlyph"><svg></svg></span><span class="abc_panelTitle abc_wide">插件</span></button></nav><div class="abc_regionArea"><div class="workspace_root"><div class="workspace_sectionHeader"><span class="workspace_sectionLabel workspace_wide">工作区</span><button aria-label="添加工作区">+</button></div><div class="workspace_listArea"><div data-row-key="workspace:project">项目</div></div></div></div></div></div></div>
 <section data-phase="hero"><div data-composer-seat><div class="Dc7zOa_composerStack Dc7zOa_composerHero"><div class="Hqq-bq_root"><div class="Hqq-bq_stack"><div class="Hqq-bq_headline"><span class="Hqq-bq_fishHitbox"><svg data-native-whale></svg></span><span class="Hqq-bq_titleGroup"><span>探索未至之境</span><span>预览版</span></span></div></div></div><div class="Dc7zOa_heroWorkspaceRow"><button><span class="Hqq-bq_workspaceLabel">Codsh</span></button></div><div class="input_card"><div contenteditable="true">草稿</div><button>发送</button></div></div></div></section>`;
 function setup(initialize) {
   const dom = new JSDOM(fixture,{runScripts:'outside-only',url:'http://localhost'});
@@ -506,11 +506,15 @@ test('conversation tab content animates in both directions and cancels on dispos
   root.lastElementChild.animate=(frames,options)=>{const state={frames,options,cancelled:false,cancel(){this.cancelled=true;}};animations.push(state);return state;};d.body.append(root);await settle();
   const tabs=root.querySelector('[data-conversation-tabs]');
   assert.equal(d.querySelector('.codsh-view-toggle'),null);assert.equal(tabs.hasAttribute('data-codsh-tabs-collapsed'),false);
-  const buttons=tabs.querySelectorAll('button');
-  const select=async index=>{buttons.forEach((button,i)=>{button.setAttribute('aria-selected',String(i===index));button.classList.toggle('conversation_tabActive',i===index);});await settle();};
+  const select=async index=>{Array.from(tabs.children).forEach((button,i)=>button.setAttribute('aria-selected',String(i===index)));await settle();};
+  assert.equal(tabs.style.getPropertyValue('--codsh-tab-count'),'2');
   await select(1);assert.equal(animations.length,1);assert.equal(animations[0].frames[0].transform,'translateX(6px)');
+  assert.equal(tabs.style.getPropertyValue('--codsh-tab-index'),'1');
   await select(0);assert.equal(animations.length,2);assert.equal(animations[0].cancelled,true);assert.equal(animations[1].frames[0].transform,'translateX(-6px)');
-  env.dispose();assert.equal(animations[1].cancelled,true);env.dom.window.close();
+  tabs.insertAdjacentHTML('beforeend','<button aria-selected="false">检查</button>');await settle();
+  assert.equal(tabs.style.getPropertyValue('--codsh-tab-count'),'3');assert.equal(animations.length,2);
+  await select(2);assert.equal(tabs.style.getPropertyValue('--codsh-tab-index'),'2');
+  env.dispose();assert.equal(animations[2].cancelled,true);assert.equal(tabs.hasAttribute('style'),false);env.dom.window.close();
 });
 
 test('collapsed navigation previews close after leaving and remain open on pointer return',async()=>{
@@ -725,6 +729,30 @@ test('disable removes observers, tokens, style and injected UI; original content
   d.querySelector('.Hqq-bq_workspaceLabel').textContent='关闭后';await settle();
   assert.equal(d.querySelector('[data-codsh-title]'),null);
   env.dom.window.close();
+});
+test('new sidebar viewport keeps recent sessions beside the capped workspace browser',()=>{
+  const env=setup(),d=env.document;
+  const ws=d.querySelector('[data-codsh-workspaces]'),region=d.querySelector('.abc_regionArea'),recent=d.querySelector('.codsh-recent');
+  assert.equal(recent.parentElement,region,'recent list joins the sidebar viewport instead of the workspace section root');
+  assert.equal(ws.contains(recent),false);
+  const css=d.querySelector('style[data-codsh-style]').textContent;
+  assert.match(css,/\[data-codsh-workspaces\]\s*\{[^}]*overflow:visible/,'the native section scroller keeps its own height');
+  assert.doesNotMatch(css,/\[data-codsh-workspaces\]\s*\{[^}]*overflow-y:auto/,'the section root is not turned into a second scroll container');
+  assert.equal(env.dom.window.getComputedStyle(d.querySelector('.abc_panelList')).display,'flex','panel icons stay in the navigation flow');
+  assert.notEqual(env.dom.window.getComputedStyle(d.querySelector('.abc_panelList')).position,'absolute');
+  env.dispose();env.dom.window.close();
+});
+test('linked messages follow recent sessions without moving the peer portal',async()=>{
+  const env=setup(),d=env.document;
+  const workspaces=d.querySelector('[data-codsh-workspaces]');
+  const recent=d.querySelector('.codsh-recent');
+  const linked=d.createElement('section');linked.className='dsh-peer-linked-history';
+  workspaces.append(linked);await settle();
+  assert.equal(linked.parentElement,workspaces);
+  assert.equal(recent.nextElementSibling,linked);
+  linked.remove();await settle();
+  assert.equal(recent.parentElement,d.querySelector('.abc_regionArea'));
+  env.dispose();env.dom.window.close();
 });
 test('rail hides multi-class labels; project heading and recent list preserve native actions',()=>{
   const env=setup(),d=env.document;
@@ -944,6 +972,20 @@ test('native plugin selection clears the upper rail and upper navigation returns
   for(const button of root.querySelectorAll('[data-codsh-navigation]'))assert.equal(button.getAttribute('aria-pressed'),'false');
   root.querySelector('[data-codsh-navigation="recent"]').click();await settle();assert.equal(revealed,2);assert.equal(panel.hasAttribute('aria-current'),false);assert.equal(root.querySelector('[data-codsh-navigation="recent"]').getAttribute('aria-pressed'),'true');
   assert.equal(root.querySelector('.codsh-home path').getAttribute('fill'),'none');env.dispose();env.dom.window.close();
+});
+
+test('automation keeps its native navigation button and hides only its unpin action',async()=>{
+  const env=setup(),d=env.document,w=env.dom.window;
+  const nav=d.querySelector('.abc_panelList');
+  nav.insertAdjacentHTML('beforeend',`<div class="abc_panelEntry abc_panelEntryWide"><button class="abc_panelRow" aria-label="自动化任务"></button><button class="abc_panelUnpin" aria-label="取消固定自动化任务"></button></div>
+  <div class="abc_panelEntry abc_panelEntryWide"><button class="abc_panelRow" aria-label="审阅"></button><button class="abc_panelUnpin" aria-label="取消固定审阅"></button></div>`);
+  await settle();
+  const automation=nav.querySelector('[aria-label="自动化任务"]');
+  const pin=nav.querySelector('[aria-label="取消固定自动化任务"]');
+  assert.equal(w.getComputedStyle(pin).display,'none');
+  assert.notEqual(w.getComputedStyle(nav.querySelector('[aria-label="取消固定审阅"]')).display,'none');
+  let opened=false;automation.onclick=()=>{opened=true;};automation.click();assert.equal(opened,true);
+  env.dispose();assert.notEqual(w.getComputedStyle(pin).display,'none');w.close();
 });
 test('conversation tabs align to padded title text rather than its outer container',async()=>{
   const env=setup(),d=env.document;

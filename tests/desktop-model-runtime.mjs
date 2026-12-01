@@ -8,11 +8,11 @@ import React, {act} from 'react';
 const dom=new JSDOM('<!doctype html><html><head></head><body><div id="host"></div></body></html>',{runScripts:'outside-only',url:'http://localhost'});
 const w=dom.window,d=w.document;
 w.HTMLElement.prototype.scrollIntoView=()=>{};
-globalThis.window=w;globalThis.document=d;globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+globalThis.window=w;globalThis.document=d;globalThis.Element=w.Element;globalThis.Node=w.Node;globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 const ReactDOM=await import('react-dom');
 const {createRoot}=await import('react-dom/client');
 const jsx=await import('react/jsx-runtime');
-const nativePath=join(process.env.LOCALAPPDATA,'Programs','DeepSeek Harness','resources','app.asar','dsh','node_modules','@deepseek-ai','dsh-client-ui-model-selection','lib','client.js');
+const nativePath=process.env.CODSH_TEST_MODEL_BUNDLE||join(process.env.LOCALAPPDATA,'Programs','DeepSeek Harness','resources','app.asar','dsh','node_modules','@deepseek-ai','dsh-client-ui-model-selection','lib','client.js');
 const nativeSource=await readFile(nativePath,'utf8');
 const primitives=new Proxy({
   MenuSurface:React.forwardRef((props,ref)=>React.createElement('div',{...props,ref})),
@@ -28,27 +28,37 @@ w.__ModuleLoader__={load(entry){
     if(name==='react')return React;
     if(name==='react-dom')return ReactDOM;
     if(name==='react/jsx-runtime')return jsx;
-    if(name==='@deepseek-ai/dsh-client-ui-primitives')return primitives;
+    if(name==='@deepseek-ai/dsh-client-ui-primitives'||name==='@deepseek-ai/dsh-client-ui-primitives/client')return primitives;
     if(name==='@deepseek-ai/cordis')return {Service:class{}};
     return {};
   });
   ModelSelect=exports.ModelSelect;
 }};
-w.eval(nativeSource.replace('return module.exports;','exports.ModelSelect=ModelSelect;return module.exports;'));
+w.eval(nativeSource.replace('exports.ModelDirectory=ModelDirectory;','exports.ModelSelect=ModelSelect;exports.ModelDirectory=ModelDirectory;'));
+assert.equal(typeof ModelSelect,'function');
 w.__ModuleLoader__={load(entry){plugin=entry.factory(()=>{});}};
 w.eval(await readFile(new URL('../dist/client.js',import.meta.url),'utf8'));
 const listeners=new Set();
-let state={status:'ready',pending:null,failures:[],current:{provider:'test',model:'reasoning',reasoningEffort:'low'},groups:[{id:'test',name:'Test',models:[
+let state={status:'ready',pending:null,failures:[],current:{provider:'test',model:'reasoning',reasoningEffort:'low'},groups:[{id:'test',provider:{id:'test',name:'Test'},models:[
   {id:'reasoning',name:'Reasoning model',reasoning:{defaultEffort:'low',efforts:[{id:'low',name:'Low'},{id:'high',name:'High'}]}},
   {id:'plain',name:'Plain model'},
 ]}]};
 const directory={getSnapshot:()=>state,subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);}};
 const commits=[];
+let finishSelection;
 const root=createRoot(d.getElementById('host'));
+const Portal=({children})=>ReactDOM.createPortal(children,d.body);
 const render=()=>root.render(React.createElement(ModelSelect,{
   available:true,locked:false,directory,load(){},resolveText:text=>text,t:key=>key,
-  renderSlot:(_name,_props,{fallback})=>fallback,
-  select:async selection=>{commits.push(selection);state={...state,current:selection};for(const fn of listeners)fn();return {ok:true};},
+  useMobile:()=>false,useDocumentPortal:()=>Portal,
+  renderSlot:(_name,_props,options)=>options?.fallback,
+  select:selection=>{
+    commits.push(selection);state={...state,pending:selection};for(const fn of listeners)fn();
+    return new Promise(resolve=>{finishSelection=(accepted=true)=>{
+      state={...state,pending:null,current:accepted?selection:state.current};for(const fn of listeners)fn();
+      resolve(accepted?{ok:true}:{ok:false,error:{code:'fixture/rejected',message:'Rejected'}});
+    };});
+  },
 }));
 const emptyStore={getSnapshot:()=>({phase:'ready',ids:[],byId:{},items:[],archivedSessionIds:[]}),subscribe:()=>()=>{}};
 plugin.apply({effect(fn){dispose=fn();},theme:{overrideTokens:()=>()=>{}},sessions:{list:emptyStore},workspaces:{list:emptyStore},uiWorkspace:{},
@@ -66,6 +76,13 @@ try{
   assert.ok(panel.style.left&&panel.style.top,'panel is positioned on first open');
   await click(panel.querySelector('button[aria-label="高"]'));
   assert.equal(commits.at(-1).reasoningEffort,'high');
+  assert.equal(panel.querySelector('input').disabled,true,'native pending state locks the effort slider');
+  await act(async()=>finishSelection(false));await flush();
+  assert.equal(panel.querySelector('input').disabled,false);
+  assert.equal(panel.querySelector('input').getAttribute('aria-valuetext'),'低','a rejected selection restores the confirmed effort');
+  await click(panel.querySelector('button[aria-label="高"]'));
+  await act(async()=>finishSelection());await flush();
+  assert.equal(d.querySelector('.codsh-combined-effort').textContent,'高');
   assert.ok(d.querySelector('.codsh-effort-control'),'selection keeps the control open');
   await click(d.querySelector('.codsh-effort-heading'));
   assert.equal(d.querySelector('.codsh-effort-control'),null);
@@ -74,6 +91,7 @@ try{
   assert.equal(catalog.hasAttribute('data-codsh-effort-bridge'),false);
   await click(Array.from(catalog.querySelectorAll('[role="menuitemradio"]')).find(node=>node.textContent.includes('Plain model')));
   assert.equal(commits.at(-1).model,'plain');
+  await act(async()=>finishSelection());await flush();
   assert.equal(d.querySelector('.codsh-reasoning-trigger'),null,'a model without effort restores the native trigger');
   const trigger=d.querySelector('[data-codsh-model-trigger]');assert.equal(trigger.hasAttribute('data-codsh-split-model'),false);
   await click(trigger);
@@ -83,5 +101,5 @@ try{
   console.log('PASS: actual Desktop ModelSelect opens effort, commits, opens catalog, switches model and reopens.');
 }finally{
   dispose();await act(async()=>root.unmount());w.close();
-  delete globalThis.window;delete globalThis.document;delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+  delete globalThis.window;delete globalThis.document;delete globalThis.Element;delete globalThis.Node;delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 }

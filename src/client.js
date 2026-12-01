@@ -80,7 +80,7 @@ export function apply(ctx) {
       temporaryAnimation?.cancel();temporaryAnimation=undefined;temporaryClosing=false;
       const frame=root.closest(local('frame'));
       if(frame?.hasAttribute('data-codsh-sidebar-overlay')){
-        if(!frame.hasAttribute('data-sidebar-collapsed'))root.querySelector(local('toggle'))?.click();
+        if(!frame.matches('[data-sidebar-collapsed],[data-sidebar-drawer]'))root.querySelector(local('toggle'))?.click();
         frame.removeAttribute('data-codsh-sidebar-overlay');
       }
       root.removeAttribute('data-codsh-temporary-sidebar');if(temporarySidebar===root)temporarySidebar=undefined;
@@ -88,7 +88,7 @@ export function apply(ctx) {
     const temporaryNavigation=event=>{
       const button=event.target.closest?.('.codsh-rail-button,.codsh-home');
       const root=button?.closest('[data-codsh-sidebar]');
-      if(!root?.closest('[data-sidebar-collapsed],[data-codsh-sidebar-overlay]'))return;
+      if(!root?.closest('[data-sidebar-collapsed],[data-codsh-sidebar-overlay]')||root.closest('[data-sidebar-drawer]'))return;
       if(temporarySidebar===root){clearTimeout(temporaryCloseTimer);temporaryCloseTimer=undefined;if(temporaryClosing){temporaryClosing=false;temporaryAnimation?.reverse();}return;}
       closeTemporarySidebar(true);temporarySidebar=root;temporaryClosing=false;
       mark(root,'data-codsh-temporary-sidebar');
@@ -137,6 +137,8 @@ export function apply(ctx) {
       });
     };
     const revealConversation = () => ctx.inject(['layout'],child=>child.layout?.selectPanel(null));
+    let scheduleText;
+    ctx.inject(['locale'],child=>{scheduleText=child.locale?.bind?.('schedule.manager');});
     const mark = (node, key, value = '') => {
       if (!node || node.getAttribute(key) === value) return;
       if (!tracked.has(node)) tracked.set(node, new Map());
@@ -165,13 +167,14 @@ export function apply(ctx) {
       ctx.uiWorkspace.startSession();
     });
     const refresh = () => {
+      if(temporarySidebar?.closest('[data-sidebar-drawer]'))closeTemporarySidebar(true);
       document.querySelectorAll('[data-codsh-sidebar]').forEach(root=>{
         const panelActive=Array.from(root.querySelectorAll(local('panelRow'))).some(button=>button.getAttribute('aria-current')==='page');
         root.querySelectorAll('[data-codsh-navigation]').forEach(button=>mark(button,'aria-pressed',String(!panelActive&&button.dataset.codshNavigation===sidebarMode)));
       });
       document.querySelectorAll(local('frame')).forEach(frame=>{
         const columns=frame.style.gridTemplateColumns;
-        if(!columns)return;
+        if(!columns||frame.hasAttribute('data-sidebar-drawer'))return;
         const expandedWidth=parseFloat(columns);
         if(!frame.hasAttribute('data-sidebar-collapsed')&&expandedWidth>52&&frame.style.getPropertyValue('--codsh-expanded-sidebar-width')!==`${expandedWidth}px`)frame.style.setProperty('--codsh-expanded-sidebar-width',`${expandedWidth}px`);
         if(!railFrames.has(frame))railFrames.set(frame,frame.style.getPropertyValue('--codsh-collapsed-columns'));
@@ -270,6 +273,12 @@ export function apply(ctx) {
       });
       document.querySelectorAll('[data-codsh-sidebar]').forEach(sidebar => {
         if(sidebar.closest('.codsh-sidebar-exit'))return;
+        const scheduleLabel=scheduleText?.('panel');
+        sidebar.querySelectorAll(local('panelEntry')).forEach(entry=>{
+          const label=entry.querySelector(local('panelRow'))?.getAttribute('aria-label');
+          const isSchedule=label&&(label===scheduleLabel||/^(自动化任务|定时任务|Automation tasks|Scheduled tasks)$/i.test(label));
+          if(isSchedule||entry.hasAttribute('data-codsh-schedule-entry'))mark(entry,'data-codsh-schedule-entry',String(Boolean(isSchedule)));
+        });
         sidebar.querySelectorAll(local('footArea')).forEach(footer=>{
           footer.querySelectorAll('button').forEach(button=>{
             const label=button.querySelector(local('label'))?.textContent.trim();
@@ -291,12 +300,18 @@ export function apply(ctx) {
         const header = sidebar.querySelector(local('sectionHeader'));
         const workspaceRoot = header?.parentElement;
         if (!workspaceRoot) return;
+        // New kernels wrap the workspace browser in the sidebar viewport (and
+        // other plugins may wrap it in a display:contents boundary). The recent
+        // list belongs beside that browser, not inside its capped section, so the
+        // native section scroller keeps its own height and no horizontal
+        // overflow appears on the browser root.
+        const recentHost = workspaceRoot.closest(local('regionArea')) || workspaceRoot.parentElement || workspaceRoot;
         mark(workspaceRoot,'data-codsh-workspaces');
         mark(workspaceRoot,'data-codsh-no-projects',String((ctx.workspaces.list.getSnapshot().items||[]).length===0));
         mark(header.querySelector(local('sectionLabel')),'data-codsh-projects');
         header.querySelectorAll('button[aria-label="视图选项"],button[aria-label="View options"]').forEach(button=>mark(button,'data-codsh-native-view-options'));
         let view = recentViews.get(workspaceRoot);
-        if(view){if(view.projectsToggle.parentElement!==header)header.prepend(view.projectsToggle);if(view.archiveToggle.parentElement!==header)header.append(view.archiveToggle);if(view.section.parentElement!==workspaceRoot)workspaceRoot.append(view.section);}
+        if(view){if(view.projectsToggle.parentElement!==header)header.prepend(view.projectsToggle);if(view.archiveToggle.parentElement!==header)header.append(view.archiveToggle);}
         if (!view) {
           const section = document.createElement('section');
           section.className = 'codsh-recent';
@@ -322,7 +337,6 @@ export function apply(ctx) {
             const projectList=workspaceRoot.querySelector(local('listArea'));if(projectList)projectList.inert=!expanded;
           });
           section.append(heading,list);
-          workspaceRoot.append(section);
           const archiveToggle=document.createElement('button');archiveToggle.type='button';archiveToggle.className='codsh-archive-toggle';
           archiveToggle.textContent='归档';archiveToggle.setAttribute('aria-label','显示归档内容');archiveToggle.setAttribute('aria-pressed',String(showArchived));archiveToggle.title='显示全部项目和会话（含归档）';
           archiveToggle.addEventListener('click',()=>{
@@ -338,6 +352,11 @@ export function apply(ctx) {
           view = {section,list,inner,projectsToggle,archiveToggle,signature:null};
           recentViews.set(workspaceRoot,view);
         }
+        // dsh-peer owns its portal node. Insert our list before it without
+        // changing the portal container or moving any native children.
+        const linked=workspaceRoot.querySelector(':scope > .dsh-peer-linked-history')||recentHost.querySelector(':scope > .dsh-peer-linked-history');
+        const recentParent=linked?.parentElement||recentHost;
+        if(view.section.parentElement!==recentParent||(linked&&view.section.nextElementSibling!==linked))recentParent.insertBefore(view.section,linked);
         const sessions = ctx.sessions.list.getSnapshot();
         const workspaces = ctx.workspaces.list.getSnapshot();
         const archived = new Set(workspaces.archivedSessionIds || []);
@@ -414,13 +433,14 @@ export function apply(ctx) {
       // They must not trigger a full-document refresh on every frame.
       if(records.every(record=>{
         const node=record.target.nodeType===1?record.target:record.target.parentElement;
+        if(record.attributeName==='aria-label')return !node?.matches(local('panelRow'));
         return node?.closest?.('.codsh-effort-control,.codsh-reasoning-trigger');
       }))return;
       if (queued || disposed) return;
       queued = true;
       queueMicrotask(() => { queued = false; if (!disposed) refresh(); });
     });
-    observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['data-we-wallpaper','data-we-glass-page','style','data-sidebar-collapsed','class','data-phase','data-content-phase','data-ds-dark-theme','data-dsh-theme-source','data-codsh-theme','aria-controls','aria-current','aria-expanded','aria-checked','disabled']});
+    observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['data-we-wallpaper','data-we-glass-page','style','data-sidebar-collapsed','data-sidebar-drawer','class','data-phase','data-content-phase','data-ds-dark-theme','data-dsh-theme-source','data-codsh-theme','aria-busy','aria-controls','aria-current','aria-expanded','aria-label','aria-selected','aria-checked','disabled']});
     const updateStores=()=>{refresh();projectSearch.refresh();};
     const unsubscribeSessions = ctx.sessions.list.subscribe(updateStores);
     const unsubscribeWorkspaces = ctx.workspaces.list.subscribe(updateStores);
