@@ -808,7 +808,10 @@ test('account stays in the icon rail; project sessions share recent metrics and 
   let height=32;const animations=[];
   group.getBoundingClientRect=()=>({height});group.animate=(frames,options)=>{animations.push({frames,options});return{cancel(){}};};
   d.querySelector('.workspace_listArea').append(group);await settle();
-  const footer=d.querySelector('.side_footArea');assert.equal(env.dom.window.getComputedStyle(footer).left,'7px');
+  for(const selector of ['.codsh-rail-tools','.side_footArea']){
+    const style=env.dom.window.getComputedStyle(root.querySelector(selector));
+    assert.equal(parseFloat(style.left)+parseFloat(style.width)/2,26,`${selector} centers on the 52px rail`);
+  }
   assert.equal(d.querySelector('.account_trigger').title,'已登录 DeepSeek');
   assert.equal(env.dom.window.getComputedStyle(d.querySelector('.account_label')).display,'none');
   height=62;group.insertAdjacentHTML('beforeend','<div class="row_sessionRow" data-row-key="session:test">新会话</div>');await settle();
@@ -972,6 +975,38 @@ test('native plugin selection clears the upper rail and upper navigation returns
   for(const button of root.querySelectorAll('[data-codsh-navigation]'))assert.equal(button.getAttribute('aria-pressed'),'false');
   root.querySelector('[data-codsh-navigation="recent"]').click();await settle();assert.equal(revealed,2);assert.equal(panel.hasAttribute('aria-current'),false);assert.equal(root.querySelector('[data-codsh-navigation="recent"]').getAttribute('aria-pressed'),'true');
   assert.equal(root.querySelector('.codsh-home path').getAttribute('fill'),'none');env.dispose();env.dom.window.close();
+});
+
+test('Harness sidebar trailing slots never take space from the centered panel icon',()=>{
+  const env=setup(w=>{
+    const sheet=w.document.createElement('style');
+    sheet.textContent='.host_panelEntryWide .host_panelTrailing{display:inline-flex;min-width:31px;margin-left:auto}';
+    w.document.head.append(sheet);
+  });
+  const w=env.dom.window,nav=env.document.querySelector('.abc_panelList');
+  nav.insertAdjacentHTML('beforeend',`<div class="host_panelEntry host_panelEntryWide">
+    <button class="host_panelRow extra" aria-describedby="review-count">
+      <span class="host_panelGlyph"><svg></svg></span>
+      <span class="host_panelTitle host_wide">审阅</span>
+      <span id="review-count" class="host_panelTrailing extra"><span data-slot-factory="sidebar.panel.trailing"></span></span>
+    </button>
+  </div>`);
+  const row=nav.querySelector('.host_panelRow'),tail=nav.querySelector('.host_panelTrailing');
+  assert.equal(w.getComputedStyle(row).position,'relative');
+  assert.equal(w.getComputedStyle(row).justifyContent,'center');
+  for(const count of ['','12']){
+    if(count)tail.firstElementChild.innerHTML=`<span class="review_navCount" data-wide>${count}</span>`;
+    const style=w.getComputedStyle(tail);
+    assert.equal(style.position,'absolute');
+    assert.equal(parseFloat(style.minWidth),0);
+    assert.equal(style.pointerEvents,'none');
+    assert.notEqual(style.display,'none');
+  }
+  assert.equal(w.getComputedStyle(tail.querySelector('.review_navCount')).lineHeight,'14px');
+  assert.equal(env.document.getElementById(row.getAttribute('aria-describedby')).textContent,'12');
+  env.dispose();
+  assert.equal(w.getComputedStyle(tail).minWidth,'31px');
+  w.close();
 });
 
 test('sidebar panels keep their navigation while pin and unpin actions are hidden and disabled',async()=>{
